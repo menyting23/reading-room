@@ -4,4 +4,4 @@ _site/
 books/*
 !books/demo.json
 backups/
-reading-room-backup-*.json
+*backup*.json
