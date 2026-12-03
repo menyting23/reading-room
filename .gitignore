@@ -1,1 +1,7 @@
 .DS_Store
+.env
+_site/
+books/*
+!books/demo.json
+backups/
+reading-room-backup-*.json

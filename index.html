@@ -13,7 +13,7 @@
   <link rel="stylesheet" href="bookshelf.css">
 </head>
 <body>
-  <header><div class="brand"><span aria-hidden="true">▥</span>The Reading Room</div><div class="header-actions"><span id="save-state">Saved on this browser</span><button class="button secondary" id="export-top">Export backup</button><button class="button" id="open-add">+ Add a book</button></div></header>
+  <header><div class="brand"><span aria-hidden="true">▥</span>The Reading Room</div><div class="header-actions"><span id="save-state">Saved on this browser</span><button class="button secondary" id="export-top">Export backup</button><button class="button secondary" id="import-top">Import backup</button><button class="button" id="open-add">+ Add a book</button></div></header>
   <main>
     <div id="storage-warning" class="notice hidden" role="alert">Browser storage is unavailable. Changes work for this session; export a backup before closing.</div>
     <section class="intro"><div><div class="eyebrow">A collection of well-loved worlds</div><h1>My little book nook<span aria-hidden="true"> ✧</span></h1><p>A reading journal, one spine at a time.</p></div><div class="stats" id="stats" aria-label="Library statistics"></div></section>
@@ -26,41 +26,17 @@
     </section>
     <section class="recommendations" id="recommendations-panel" role="tabpanel" aria-labelledby="recommendations-tab" hidden><div class="random-picker"><div><div class="eyebrow">Let chance choose your next chapter</div><h2>Random book picker</h2><p>Can’t decide? Pick your next read at random.</p></div><div class="random-controls"><label class="field">Pick from<select id="random-source"><option value="to-read">My to-read shelf</option><option value="discover">New discoveries</option></select></label><button class="button" id="random-pick">Pick a book ✧</button></div><div id="random-result" aria-live="polite" aria-atomic="true"></div></div><div class="section-head"><div><div class="eyebrow">Follow your curiosity</div><h2 id="rec-title">Your next good read</h2></div><button class="text-button" id="refresh-recs">Show more picks ↻</button></div><p id="rec-explanation"></p><div class="recommendation-grid" id="recommendations"></div></section>
   </main>
-  <footer><div>Made for slow mornings & late-night chapters.<br>Imported from Books.md · Changes stay in this browser. Export a backup to keep a copy.</div><div class="footer-actions"><button class="text-button" id="export">Export backup</button><button class="text-button" id="import">Import backup</button></div></footer>
+  <footer><div>Made for slow mornings & late-night chapters.<br>Changes stay in this browser. Export a backup to keep a copy.</div><div class="footer-actions"><button class="text-button" id="export">Export backup</button><button class="text-button" id="import">Import backup</button></div></footer>
   <dialog id="add-dialog"><form id="add-form"><h2>Make room on the shelf.</h2><label>Book title<input name="title" required maxlength="200" autocomplete="off"></label><label>Author<input name="author" required maxlength="200" autocomplete="off"></label><label>Genre<select name="genre" id="add-genre"></select></label><label>Reading status<select name="status"><option value="to-read">To read</option><option value="reading">Reading</option><option value="read">Read</option></select></label><div class="actions"><button type="button" class="button secondary" id="cancel-add">Cancel</button><button class="button" type="submit">Add to shelf</button></div></form></dialog>
   <input id="import-file" type="file" accept="application/json,.json" hidden><div id="toast" class="hidden" role="status"></div>
+  <script src="books.js"></script>
   <script>
     'use strict';
-    const KEY='reading-room-demo-v1';
+    const KEY=window.READING_ROOM.storageKey;
     const GENRES=['Fiction','Memoir','Self-help & Psychology','Business & Ideas','Science','Poetry'];
     const STATUS={'to-read':'To read',reading:'Reading',read:'Read'};
-    // Demo seed data (classic titles). Mirrors Books.md. 0 = to read, 1 = read, 2 = reading.
-    const SOURCE=[
-      ['Fiction',`2|Pride and Prejudice|Jane Austen
-0|Moby-Dick|Herman Melville
-0|Frankenstein|Mary Shelley
-1|Jane Eyre|Charlotte Brontë
-1|The Great Gatsby|F. Scott Fitzgerald
-0|Little Women|Louisa May Alcott
-1|Alice’s Adventures in Wonderland|Lewis Carroll
-0|The Picture of Dorian Gray|Oscar Wilde
-1|The Time Machine|H. G. Wells`],
-      ['Memoir',`1|Narrative of the Life of Frederick Douglass|Frederick Douglass
-0|The Autobiography of Benjamin Franklin|Benjamin Franklin
-0|Walden|Henry David Thoreau`],
-      ['Self-help & Psychology',`1|Meditations|Marcus Aurelius
-0|As a Man Thinketh|James Allen
-0|Self-Reliance|Ralph Waldo Emerson`],
-      ['Business & Ideas',`1|The Art of War|Sun Tzu
-0|The Wealth of Nations|Adam Smith`],
-      ['Science',`0|On the Origin of Species|Charles Darwin
-1|The Voyage of the Beagle|Charles Darwin
-0|Relativity: The Special and the General Theory|Albert Einstein`],
-      ['Poetry',`0|Leaves of Grass|Walt Whitman
-1|The Prophet|Kahlil Gibran`]
-    ];
-    const BUSINESS=[];
-    const initialBooks=SOURCE.flatMap(([genre,lines])=>lines.split('\n').map(line=>{const [state,title,author]=line.split('|');return {id:'seed-'+title.toLowerCase().replace(/[^a-z0-9]+/g,'-'),title,author,genre:BUSINESS.includes(title)?'Business & Ideas':genre,status:state==='1'?'read':state==='2'?'reading':'to-read',rating:0};}));
+    // Seed books come from books.js, generated by build.mjs from the file set in .env (BOOKS_FILE).
+    const initialBooks=window.READING_ROOM.books.map(({title,author,genre,status})=>({id:'seed-'+title.toLowerCase().replace(/[^a-z0-9]+/g,'-'),title,author,genre,status,rating:0}));
     const CATALOG=[
       ['All Fours','Miranda July','Fiction','identity,relationships'],
       ['Writers & Lovers','Lily King','Fiction','relationships,grief'],
@@ -158,8 +134,8 @@
     function localToday(){const now=new Date();return `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')}`;}
     function updateStatus(book,status){if(book.status!==status){const today=localToday();if(status==='reading'&&!book.startedAt&&(!book.finishedAt||today<=book.finishedAt))book.startedAt=today;if(status==='read'&&!book.finishedAt&&(!book.startedAt||today>=book.startedAt))book.finishedAt=today;}book.status=status;}
     function validLibrary(data){return Array.isArray(data)&&data.length>0&&data.length<=5000&&data.every(b=>b&&typeof b.id==='string'&&b.id.length>0&&typeof b.title==='string'&&b.title.trim()&&b.title.length<=200&&typeof b.author==='string'&&b.author.trim()&&b.author.length<=200&&GENRES.includes(b.genre)&&Object.hasOwn(STATUS,b.status)&&Number.isInteger(b.rating)&&b.rating>=0&&b.rating<=5&&validReadingDates(b)&&['notes','quote'].every(field=>b[field]===undefined||(typeof b[field]==='string'&&b[field].length<=10000))&&(b.tags===undefined||(Array.isArray(b.tags)&&b.tags.every(t=>typeof t==='string'&&t.length<=100))))&&new Set(data.map(b=>b.id)).size===data.length;}
-    let books=structuredClone(initialBooks),storageAvailable=true,loadWarning='';
-    try{const saved=localStorage.getItem(KEY);if(saved){const parsed=JSON.parse(saved);if(!validLibrary(parsed))throw new Error('Invalid saved library');books=parsed;}localStorage.setItem(KEY,JSON.stringify(books));}catch(error){storageAvailable=false;loadWarning='Saved data could not be loaded or browser storage is unavailable. Export a backup before closing. If you have an earlier backup, import it to restore your library.';}
+    let books=structuredClone(initialBooks),storageAvailable=true,loadWarning='',hadSavedLibrary=false;
+    try{const saved=localStorage.getItem(KEY);if(saved){const parsed=JSON.parse(saved);if(!validLibrary(parsed))throw new Error('Invalid saved library');books=parsed;hadSavedLibrary=true;}localStorage.setItem(KEY,JSON.stringify(books));}catch(error){storageAvailable=false;loadWarning='Saved data could not be loaded or browser storage is unavailable. Export a backup before closing. If you have an earlier backup, import it to restore your library.';}
     const $=selector=>document.querySelector(selector);
     const esc=value=>String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
     let activeStatus='all',recPage=0,toastTimer,journalBookId=null,readingSelectedId=null;
@@ -175,7 +151,8 @@
     function toast(message){$('#toast').textContent=message;$('#toast').classList.remove('hidden');clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('#toast').classList.add('hidden'),3200);}
     function showStorageWarning(message){$('#storage-warning').textContent=message;$('#storage-warning').classList.remove('hidden');$('#save-state').textContent='Export to save your changes';}
     if(!storageAvailable)showStorageWarning(loadWarning);
-    function save(){try{localStorage.setItem(KEY,JSON.stringify(books));storageAvailable=true;$('#storage-warning').classList.add('hidden');$('#save-state').textContent='Saved on this browser';}catch{storageAvailable=false;showStorageWarning('Changes could not be saved in this browser. Export a backup before closing.');}}
+    const libraryFromBackup=data=>data.books.map(b=>({id:b.id,title:b.title,author:b.author,genre:b.genre,status:b.status,rating:b.rating,notes:b.notes||'',quote:b.quote||'',surprise:b.surprise||'',connection:b.connection||'',question:b.question||'',takeaway:b.takeaway||'',startedAt:b.startedAt||'',finishedAt:b.finishedAt||'',...(b.tags?{tags:b.tags}:{})}));
+    function save(){queueBackup();try{localStorage.setItem(KEY,JSON.stringify(books));storageAvailable=true;$('#storage-warning').classList.add('hidden');$('#save-state').textContent='Saved on this browser';}catch{storageAvailable=false;showStorageWarning('Changes could not be saved in this browser. Export a backup before closing.');}}
     const GENRE_COLORS={Fiction:['#aaa780','#343d2d'],Memoir:['#c58f79','#4a3028'],'Self-help & Psychology':['#e2cb94','#5b472b'],'Business & Ideas':['#a6b6bc','#30434b'],Science:['#b8a5c4','#493752'],Poetry:['#d8b2b9','#573540']};
     function palette(title){const [base,ink]=GENRE_COLORS[books.find(b=>b.title===title)?.genre]||GENRE_COLORS.Fiction;let hash=0;for(const char of title)hash=(hash*31+char.charCodeAt(0))>>>0;const shade=[-.16,-.08,0,.1,.2][hash%5];const rgb=base.slice(1).match(/../g).map(hex=>{const value=parseInt(hex,16);return Math.round(shade<0?value*(1+shade):value+(255-value)*shade);});return ['#'+rgb.map(value=>value.toString(16).padStart(2,'0')).join(''),ink];}
     function bookHTML(b){const [color,ink]=palette(b.title);const h=[163,181,173,190,168][b.title.length%5];const lean=b.title.length%7===0?-3:b.title.length%11===0?3:0;return `<article class="book" data-id="${esc(b.id)}" data-status="${b.status}" style="--cover-color:${color};--cover-ink:${ink};--spine-height:${h}px;--lean:${lean}deg"><button class="spine" aria-label="${esc(b.title)} by ${esc(b.author)}. ${esc(b.genre)}. ${b.rating?b.rating+' out of 5 stars':'Not yet rated'}. ${STATUS[b.status]}. Show details." aria-expanded="false" aria-controls="detail-${esc(b.id)}"><span class="spine-title">${esc(b.title)}</span><span class="spine-mark" aria-hidden="true">${b.status==='read'?'✦':b.status==='reading'?'◆':'○'}</span></button><div class="book-details" id="detail-${esc(b.id)}" role="group" aria-label="${esc(b.title)} details" inert><button class="detail-close" aria-label="Close book details">×</button><div class="eyebrow">A peek between the pages</div><h3 class="book-name">${esc(b.title)}</h3><p class="book-author">${esc(b.author)}</p><div class="book-genre">${esc(b.genre)}</div><span class="detail-label">Your rating</span><div class="stars" role="group" aria-label="Rate ${esc(b.title)}">${[1,2,3,4,5].map(n=>`<button class="star ${n<=b.rating?'on':''}" data-rating="${n}" aria-label="Rate ${esc(b.title)} ${n} ${n===1?'star':'stars'}" aria-pressed="${b.rating===n}">★</button>`).join('')}${b.rating?`<button class="clear-rating" data-rating="0" aria-label="Clear rating for ${esc(b.title)}">×</button>`:''}</div><p class="rating-caption">${b.rating?b.rating+' / 5 stars':'Not rated yet · Choose a star'}</p><label class="detail-label">On your shelf<select class="book-status" aria-label="Reading status for ${esc(b.title)}">${Object.entries(STATUS).map(([v,label])=>`<option value="${v}" ${v===b.status?'selected':''}>${label}</option>`).join('')}</select></label></div></article>`;}
@@ -333,11 +310,18 @@
     $('#open-add').addEventListener('click',()=>$('#add-dialog').showModal());$('#cancel-add').addEventListener('click',()=>$('#add-dialog').close());
     $('#add-form').addEventListener('submit',e=>{e.preventDefault();const form=e.target;const data=new FormData(form);const title=data.get('title').trim(),author=data.get('author').trim();if(!title||!author){toast('Enter a title and an author.');return;}if(addBook({title,author,genre:data.get('genre'),status:data.get('status')})){$('#add-dialog').close();form.reset();}});
     function exportBackup(){const blob=new Blob([JSON.stringify({version:1,exportedAt:new Date().toISOString(),books},null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='reading-room-backup-'+new Date().toISOString().slice(0,10)+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);toast('Backup exported. Keep it to restore your shelf later.');}
-    $('#export').addEventListener('click',exportBackup);$('#export-top').addEventListener('click',exportBackup);$('#import').addEventListener('click',()=>$('#import-file').click());
-    $('#import-file').addEventListener('change',async e=>{const file=e.target.files[0];if(!file)return;try{if(file.size>5*1024*1024)throw new Error('Please use a backup smaller than 5 MB.');const data=JSON.parse(await file.text());if(data.version!==1||!validLibrary(data.books))throw new Error('This is not a valid Reading Room backup.');if(!confirm(`Replace your current shelf with the ${data.books.length} books in this backup? Export your current shelf first if you want to keep it.`))return;books=data.books.map(b=>({id:b.id,title:b.title,author:b.author,genre:b.genre,status:b.status,rating:b.rating,notes:b.notes||'',quote:b.quote||'',surprise:b.surprise||'',connection:b.connection||'',question:b.question||'',takeaway:b.takeaway||'',startedAt:b.startedAt||'',finishedAt:b.finishedAt||'',...(b.tags?{tags:b.tags}:{})}));journalBookId=null;activeStatus='all';$('#search').value='';$('#genre').value='all';recPage=0;save();renderAll();toast('Your bookshelf has been restored.');}catch(error){toast(error instanceof SyntaxError?'The backup could not be read. Choose a Reading Room JSON backup.':error.message);}finally{e.target.value='';}});
+    $('#export').addEventListener('click',exportBackup);$('#export-top').addEventListener('click',exportBackup);$('#import-top').addEventListener('click',()=>$('#import-file').click());$('#import').addEventListener('click',()=>$('#import-file').click());
+    $('#import-file').addEventListener('change',async e=>{const file=e.target.files[0];if(!file)return;try{if(file.size>5*1024*1024)throw new Error('Please use a backup smaller than 5 MB.');const data=JSON.parse(await file.text());if(data.version!==1||!validLibrary(data.books))throw new Error('This is not a valid Reading Room backup.');if(!confirm(`Replace your current shelf with the ${data.books.length} books in this backup? Export your current shelf first if you want to keep it.`))return;books=libraryFromBackup(data);journalBookId=null;activeStatus='all';$('#search').value='';$('#genre').value='all';recPage=0;save();renderAll();toast('Your bookshelf has been restored.');}catch(error){toast(error instanceof SyntaxError?'The backup could not be read. Choose a Reading Room JSON backup.':error.message);}finally{e.target.value='';}});
     for(const genre of GENRES){$('#genre').add(new Option(genre,genre));$('#add-genre').add(new Option(genre,genre));}
     const genreLegend=document.createElement('div');genreLegend.className='genre-legend';genreLegend.setAttribute('aria-label','Book spine colors by genre');genreLegend.innerHTML=GENRES.map(genre=>`<span><i style="background:${GENRE_COLORS[genre][0]}" aria-hidden="true"></i>${esc(genre)}</span>`).join('');$('.journal').before(genreLegend);
     renderAll();
+    // Automatic backup: when served by server.mjs, every change is also written to a file on disk,
+    // and an empty browser shelf is restored from that file. On static hosting this stays off.
+    var autoBackup={enabled:false,timer:0};
+    function queueBackup(){if(!autoBackup?.enabled)return;clearTimeout(autoBackup.timer);autoBackup.timer=setTimeout(pushBackup,600);}
+    async function pushBackup(){try{const response=await fetch('api/backup',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({version:1,exportedAt:new Date().toISOString(),books})});if(!response.ok)throw new Error(response.statusText);$('#save-state').textContent=storageAvailable?'Saved · backed up to disk':'Backed up to disk';}catch{$('#save-state').textContent='Disk backup failed · Export a backup';}}
+    addEventListener('pagehide',()=>{if(autoBackup.enabled&&autoBackup.timer){clearTimeout(autoBackup.timer);navigator.sendBeacon?.('api/backup?beacon=1',new Blob([JSON.stringify({version:1,exportedAt:new Date().toISOString(),books})],{type:'application/json'}));}});
+    (async()=>{let response;try{response=await fetch('api/backup',{cache:'no-store'});}catch{return;}if(!response.ok||!response.headers.get('content-type')?.includes('application/json'))return;let data;try{data=await response.json();}catch{return;}if(!data||!('backup' in data))return;autoBackup.enabled=true;const backup=data.backup;if(!hadSavedLibrary&&backup?.version===1&&validLibrary(backup.books)){books=libraryFromBackup(backup);save();renderAll();toast(`Restored your shelf from the automatic backup (${backup.books.length} books).`);return;}pushBackup();})();
   </script>
 </body>
 </html>
